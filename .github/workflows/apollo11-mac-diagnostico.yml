@@ -70,7 +70,10 @@ jobs:
           if CommandLine.arguments.count > 1, let pid = Int(CommandLine.arguments[1]) {
               pids = [pid]
           } else {
-              pids = Set(NSRunningApplication.runningApplications(withBundleIdentifier: "com.carriez.flutterHbb")
+              guard let bundleID = Bundle(path: "/Applications/RustDesk.app")?.bundleIdentifier else {
+                  exit(2)
+              }
+              pids = Set(NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
                   .filter { $0.bundleURL?.path == "/Applications/RustDesk.app" }
                   .map { Int($0.processIdentifier) })
           }
