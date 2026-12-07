@@ -1,0 +1,74 @@
+name: Apollo11 Mac | Diagnostico do pacote
+'on':
+  push:
+    branches: [apollo11-mac-diagnostico]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inspect:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - name: Download the exact distributed Apple Silicon artifact
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: Apollo11-Mac-aarch64-unsigned
+          run-id: 45757406920
+          github-token: ${{ github.token }}
+          path: package
+      - name: Inspect and launch the existing app
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/mac-diagnostics" "$RUNNER_TEMP/apollo11-mount"
+          sw_vers
+          uname -m
+          dmg="$(find package -maxdepth 1 -name '*.dmg' -print -quit)"
+          test -n "$dmg"
+          shasum -a 256 "$dmg"
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/apollo11-mount" "$dmg"
+          ditto "$RUNNER_TEMP/apollo11-mount/RustDesk.app" /Applications/RustDesk.app
+          hdiutil detach "$RUNNER_TEMP/apollo11-mount"
+          app=/Applications/RustDesk.app
+          plutil -p "$app/Contents/Info.plist"
+          file "$app/Contents/MacOS/RustDesk" "$app/Contents/MacOS/service"
+          otool -L "$app/Contents/MacOS/RustDesk"
+          codesign --display --verbose=4 "$app" 2>&1 || true
+          codesign --verify --deep --strict --verbose=4 "$app" 2>&1 || true
+          spctl --assess --type execute --verbose=4 "$app" 2>&1 || true
+          "$app/Contents/MacOS/RustDesk" --version
+          python3 - <<'PY'
+          import os, subprocess, time
+          from pathlib import Path
+          dest = Path(os.environ['RUNNER_TEMP']) / 'mac-diagnostics'
+          binary = '/Applications/RustDesk.app/Contents/MacOS/RustDesk'
+          with (dest / 'direct-stdout.txt').open('w') as out, (dest / 'direct-stderr.txt').open('w') as err:
+              child = subprocess.Popen([binary], stdout=out, stderr=err)
+              time.sleep(12)
+              print('DIRECT_LAUNCH_EXIT:', child.poll(), 'PID:', child.pid, flush=True)
+              if child.poll() is None:
+                  child.terminate()
+                  try:
+                      child.wait(timeout=5)
+                  except subprocess.TimeoutExpired:
+                      child.kill()
+          for name in ('direct-stdout.txt', 'direct-stderr.txt'):
+              print(name, (dest / name).read_text(errors='replace')[:12000])
+          PY
+          open -n "$app" 2>&1 || true
+          sleep 10
+          pgrep -alf RustDesk || true
+          screencapture -x "$RUNNER_TEMP/mac-diagnostics/launch.png" || true
+          find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 1 \( -iname '*rustdesk*' -o -iname '*apollo11*' \) -type f -exec cp {} "$RUNNER_TEMP/mac-diagnostics/" \; 2>/dev/null || true
+          find "$HOME/Library/Logs" -maxdepth 4 -iname '*rustdesk*' -print 2>/dev/null || true
+          log show --last 2m --style compact --predicate 'process == "RustDesk" OR (eventMessage CONTAINS[c] "RustDesk" AND process == "amfid")' > "$RUNNER_TEMP/mac-diagnostics/unified-log.txt" 2>/dev/null || true
+          pkill -x RustDesk || true
+      - name: Upload startup diagnostics
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: Apollo11-Mac-startup-diagnostics
+          path: ${{ runner.temp }}/mac-diagnostics
+          retention-days: 7
+          if-no-files-found: warn
