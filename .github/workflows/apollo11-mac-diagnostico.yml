@@ -1,4 +1,4 @@
-name: Apollo11 Mac | Corrigir e testar assinatura
+name: Apollo11 Mac Intel | Corrigir e testar assinatura
 'on':
   push:
     branches: [apollo11-mac-diagnostico]
@@ -7,17 +7,17 @@ permissions:
   actions: read
 jobs:
   repack:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 15
     steps:
       - name: Checkout signing tools
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
           persist-credentials: false
-      - name: Download exact distributed Apple Silicon artifact
+      - name: Download exact distributed Intel artifact
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         with:
-          name: Apollo11-Mac-aarch64-unsigned
+          name: Apollo11-Mac-x86_64-unsigned
           run-id: 45757406920
           github-token: ${{ github.token }}
           path: package
@@ -27,7 +27,7 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/mac-diagnostics" "$RUNNER_TEMP/apollo11-mount" dist
           sw_vers
-          test "$(uname -m)" = arm64
+          test "$(uname -m)" = x86_64
           (cd package && shasum -a 256 -c ./*.sha256)
           dmg="$(find package -maxdepth 1 -name '*.dmg' -print -quit)"
           hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/apollo11-mount" "$dmg"
@@ -51,7 +51,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/dmg-root"
           ditto /Applications/RustDesk.app "$RUNNER_TEMP/dmg-root/RustDesk.app"
           ln -s /Applications "$RUNNER_TEMP/dmg-root/Applications"
-          hdiutil create -volname 'Apollo11 Remoto' -srcfolder "$RUNNER_TEMP/dmg-root" -format UDZO -ov dist/Apollo11_Remoto_1.5.3_apollo11.7_fix1_Mac_Apple_Silicon.dmg
+          hdiutil create -volname 'Apollo11 Remoto' -srcfolder "$RUNNER_TEMP/dmg-root" -format UDZO -ov dist/Apollo11_Remoto_1.5.3_apollo11.7_fix1_Mac_Intel.dmg
           hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/apollo11-mount" dist/*.dmg
           # This is the disposable runner's copy.
           rm -rf /Applications/RustDesk.app
@@ -138,7 +138,7 @@ jobs:
           from pathlib import Path
           Path('dist/LEIA-ME.txt').write_text(
               'Apollo11 Remoto 1.5.3, Apollo11 .7, correcao de assinatura fix1.\n'
-              'Mac Apple Silicon, macOS 12.3 ou superior.\n'
+              'Mac com processador Intel (x86_64).\n'
               'Abra o DMG e arraste RustDesk para Applications.\n'
               'Assinatura local ad-hoc, sem Developer ID ou notarizacao Apple.\n'
               'Fontes originais completos: https://github.com/filipecaires1988/apollo11-remoto/archive/0b18f9b505dd0c9da2936c147059cd21910f35c6.zip\n'
@@ -146,12 +146,12 @@ jobs:
               encoding='utf-8')
           PY
           (cd dist && shasum -a 256 ./*.dmg > SHA256SUMS.txt)
-          ditto -c -k --keepParent dist Apollo11_Remoto_1.5.3_apollo11.7_fix1_Mac_Apple_Silicon.zip
+          ditto -c -k --keepParent dist Apollo11_Remoto_1.5.3_apollo11.7_fix1_Mac_Intel.zip
       - name: Upload validated Mac package
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: Apollo11-Mac-Apple-Silicon-fix1
-          path: Apollo11_Remoto_1.5.3_apollo11.7_fix1_Mac_Apple_Silicon.zip
+          name: Apollo11-Mac-Intel-fix1
+          path: Apollo11_Remoto_1.5.3_apollo11.7_fix1_Mac_Intel.zip
           retention-days: 30
           if-no-files-found: error
       - name: Collect startup diagnostics
