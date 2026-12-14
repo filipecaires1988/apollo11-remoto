@@ -1,25 +1,13 @@
 # Derived from RustDesk 1.5.3. Identity, transport and server defaults unchanged.
 # Unsigned builds; every run requires a public archive of its corresponding source.
-name: Apollo11 Remoto | Windows e Mac
+name: Apollo11 Remoto | Mac Intel .9
 'on':
   push:
     branches:
-    - apollo11-central
-    - apollo11-identidade-verde
-    - apollo11-desktop-sem-aviso
-    - apollo11-desktop-windows
-  workflow_dispatch:
-    inputs:
-      source_url:
-        description: URL HTTPS pública do ZIP completo destes fontes Apollo11, já hospedado
-        type: string
-        required: true
-      run-tests:
-        description: Executar os testes oficiais antes de empacotar
-        type: boolean
-        default: true
+    - apollo11-desktop-intel
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: apollo11-native-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'push' }}
@@ -107,10 +95,12 @@ jobs:
     needs:
     - validate-source
   generate-bridge:
+    if: ${{ github.ref_name != 'apollo11-desktop-intel' }}
     uses: ./.github/workflows/bridge.yml
     needs:
     - validate-source
   build-RustDeskTempTopMostWindow:
+    if: ${{ github.ref_name != 'apollo11-desktop-intel' }}
     uses: ./.github/workflows/third-party-RustDeskTempTopMostWindow.yml
     strategy:
       fail-fast: false
@@ -127,6 +117,7 @@ jobs:
     needs:
     - validate-source
   build-for-windows-flutter:
+    if: ${{ github.ref_name != 'apollo11-desktop-intel' }}
     name: Windows x64 sem assinatura
     needs:
     - source-package
@@ -328,12 +319,10 @@ jobs:
         retention-days: 30
     timeout-minutes: 180
   build-for-macOS:
-    if: ${{ github.ref_name != 'apollo11-desktop-windows' }}
     name: Mac ${{ matrix.job.arch }} sem assinatura
     runs-on: ${{ matrix.job.os }}
     needs:
     - source-package
-    - generate-bridge
     strategy:
       fail-fast: false
       matrix:
@@ -344,12 +333,6 @@ jobs:
           extra-cargo-features: ''
           arch: x86_64
           vcpkg-triplet: x64-osx
-        - target: aarch64-apple-darwin
-          os: macos-15
-          extra-build-args: --screencapturekit
-          extra-cargo-features: ',screencapturekit'
-          arch: aarch64
-          vcpkg-triplet: arm64-osx
     steps:
     - name: Export GitHub Actions cache environment variables
       uses: actions/github-script@d7906e4ad0b1822421a7e6a35d5ca353c962f410
@@ -364,7 +347,10 @@ jobs:
         persist-credentials: false
     - name: Install build runtime
       run: |
-        brew install llvm create-dmg
+        libclang="$(dirname "$(dirname "$(xcrun --find clang)")")/lib"
+        test -f "$libclang/libclang.dylib"
+        echo "LIBCLANG_PATH=$libclang" >> "$GITHUB_ENV"
+        brew install create-dmg
         # pkg-config is handled in a separate step, because it may be already installed by `macos-latest`(14.7.1) runner
         if command -v pkg-config &>/dev/null; then
             echo "pkg-config is already installed"
@@ -423,6 +409,8 @@ jobs:
       uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
       with:
         name: ${{ matrix.job.arch == 'aarch64' && 'bridge-artifact-flutter-3.44' || 'bridge-artifact' }}
+        run-id: 49353065945
+        github-token: ${{ github.token }}
         path: ./
     - name: Run the Dart tests
       if: ${{ github.event_name == 'push' || inputs.run-tests }}
