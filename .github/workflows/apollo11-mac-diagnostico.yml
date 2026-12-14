@@ -1,63 +1,55 @@
-name: Apollo11 Mac Intel | Corrigir e testar assinatura
+name: Apollo11 Remoto .9 | Validar os três pacotes
 'on':
   push:
-    branches: [apollo11-mac-diagnostico]
+    branches: [apollo11-desktop-validacao]
 permissions:
   contents: read
   actions: read
+# Release checks supersede the remaining obsolete Intel build of this same edition.
+concurrency:
+  group: apollo11-native-refs/heads/apollo11-desktop-sem-aviso
+  cancel-in-progress: true
 jobs:
-  repack:
-    runs-on: macos-26-intel
-    timeout-minutes: 15
+  mac:
+    name: Abrir no Mac ${{ matrix.arch }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            os: macos-26-intel
+            run: 49356919536
+            digest: '00cab8e10852906cb12a70c5ed6c3572059aff3328243fd6be5b98c85e7c28c6'
+          - arch: aarch64
+            os: macos-26
+            run: 49353065945
+            digest: '0bbedbcd8bc24f325e42b1cec9bc8acb9b912f2e65342f7919baedf41879b31d'
     steps:
-      - name: Checkout signing tools
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
-        with:
-          persist-credentials: false
-      - name: Download exact distributed Intel artifact
+      - name: Baixar o DMG da edição validada
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         with:
-          name: Apollo11-Mac-x86_64-unsigned
-          run-id: 45757406920
+          name: Apollo11-Mac-${{ matrix.arch }}-unsigned
+          run-id: ${{ matrix.run }}
           github-token: ${{ github.token }}
           path: package
-      - name: Inspect and sign the complete existing app
+      - name: Conferir o arquivo, a arquitetura e a assinatura
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/mac-diagnostics" "$RUNNER_TEMP/apollo11-mount" dist
           sw_vers
-          test "$(uname -m)" = x86_64
-          (cd package && shasum -a 256 -c ./*.sha256)
-          dmg="$(find package -maxdepth 1 -name '*.dmg' -print -quit)"
+          mkdir -p "$RUNNER_TEMP/mac-diagnostics" "$RUNNER_TEMP/apollo11-mount"
+          dmg="package/Apollo11_Remoto-1.5.3-macos-${{ matrix.arch }}.dmg"
+          echo "${{ matrix.digest }}  $dmg" | shasum -a 256 -c -
           hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/apollo11-mount" "$dmg"
-          ditto "$RUNNER_TEMP/apollo11-mount/RustDesk.app" /Applications/RustDesk.app
-          hdiutil detach "$RUNNER_TEMP/apollo11-mount"
           app=/Applications/RustDesk.app
-          codesign --display --verbose=4 "$app" 2>&1 | tee "$RUNNER_TEMP/mac-diagnostics/before-app-signature.txt"
-          codesign --display --verbose=4 "$app/Contents/Frameworks/FlutterMacOS.framework" 2>&1 | tee "$RUNNER_TEMP/mac-diagnostics/before-flutter-signature.txt"
-          codesign --verify --deep --strict --verbose=4 "$app" 2>&1 | tee "$RUNNER_TEMP/mac-diagnostics/before-verification.txt" || true
-          bash .github/scripts/sign-macos-app.sh "$app" - flutter/macos/Runner/Release.entitlements
-          codesign --display --verbose=4 "$app" 2>&1 | tee "$RUNNER_TEMP/mac-diagnostics/after-app-signature.txt"
-          if grep -E 'flags=.*(runtime|library-validation)' "$RUNNER_TEMP/mac-diagnostics/after-app-signature.txt"; then
-            echo '::error::Ad-hoc package still requests Team-ID-based validation'
-            exit 1
-          fi
-          test "$("$app/Contents/MacOS/RustDesk" --version)" = 1.5.3
-      - name: Create and remount corrected disk image
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/dmg-root"
-          ditto /Applications/RustDesk.app "$RUNNER_TEMP/dmg-root/RustDesk.app"
-          ln -s /Applications "$RUNNER_TEMP/dmg-root/Applications"
-          hdiutil create -volname 'Apollo11 Remoto' -srcfolder "$RUNNER_TEMP/dmg-root" -format UDZO -ov dist/Apollo11_Remoto_1.5.3_apollo11.7_fix1_Mac_Intel.dmg
-          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/apollo11-mount" dist/*.dmg
-          # This is the disposable runner's copy.
-          rm -rf /Applications/RustDesk.app
-          ditto "$RUNNER_TEMP/apollo11-mount/RustDesk.app" /Applications/RustDesk.app
+          test ! -e "$app"
+          ditto "$RUNNER_TEMP/apollo11-mount/RustDesk.app" "$app"
           hdiutil detach "$RUNNER_TEMP/apollo11-mount"
-          codesign --verify --deep --strict --verbose=4 /Applications/RustDesk.app
+          codesign --verify --deep --strict "$app"
+          lipo "$app/Contents/MacOS/RustDesk" -verify_arch "$(uname -m)"
+          test "$("$app/Contents/MacOS/RustDesk" --version)" = 1.5.3
       - name: Require direct and Finder launches with visible windows
         shell: bash
         run: |
@@ -109,15 +101,12 @@ jobs:
               (dest / 'direct-windows.json').write_text(windows)
               alive = child.poll() is None
               print('DIRECT_LAUNCH_EXIT:', child.poll(), 'VISIBLE_WINDOW:', visible, flush=True)
-              subprocess.run(['screencapture', '-x', str(dest / 'direct-launch.png')], check=False)
               if alive:
                   child.terminate()
                   try:
                       child.wait(timeout=5)
                   except subprocess.TimeoutExpired:
                       child.kill()
-          for name in ('direct-stdout.txt', 'direct-stderr.txt', 'direct-windows.json'):
-              print(name, (dest / name).read_text(errors='replace')[:16000])
           if not (visible and alive):
               raise SystemExit('Direct launch did not produce a live process and visible window')
           time.sleep(3)
@@ -125,48 +114,37 @@ jobs:
           visible, windows = wait_window()
           (dest / 'finder-windows.json').write_text(windows)
           print('FINDER_LAUNCH_VISIBLE_WINDOW:', visible, flush=True)
-          subprocess.run(['screencapture', '-x', str(dest / 'finder-launch.png')], check=False)
           if not visible:
               raise SystemExit('Finder launch did not produce a visible application window')
           PY
-      - name: Package validated disk image
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import os
-          from pathlib import Path
-          Path('dist/LEIA-ME.txt').write_text(
-              'Apollo11 Remoto 1.5.3, Apollo11 .7, correcao de assinatura fix1.\n'
-              'Mac com processador Intel (x86_64).\n'
-              'Abra o DMG e arraste RustDesk para Applications.\n'
-              'Assinatura local ad-hoc, sem Developer ID ou notarizacao Apple.\n'
-              'Fontes originais completos: https://github.com/filipecaires1988/apollo11-remoto/archive/0b18f9b505dd0c9da2936c147059cd21910f35c6.zip\n'
-              'Ajuste de assinatura e teste: https://github.com/filipecaires1988/apollo11-remoto/tree/' + os.environ['GITHUB_SHA'] + '\n',
-              encoding='utf-8')
-          PY
-          (cd dist && shasum -a 256 ./*.dmg > SHA256SUMS.txt)
-          ditto -c -k --keepParent dist Apollo11_Remoto_1.5.3_apollo11.7_fix1_Mac_Intel.zip
-      - name: Upload validated Mac package
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+  windows:
+    name: Abrir o programa no Windows x64
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - name: Baixar o pacote de Windows
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         with:
-          name: Apollo11-Mac-Intel-fix1
-          path: Apollo11_Remoto_1.5.3_apollo11.7_fix1_Mac_Intel.zip
-          retention-days: 30
-          if-no-files-found: error
-      - name: Collect startup diagnostics
-        if: always()
-        shell: bash
+          name: Apollo11-Windows-x64-unsigned
+          run-id: 49355169123
+          github-token: ${{ github.token }}
+          path: package
+      - name: Conferir o arquivo e abrir a janela do aplicativo
+        shell: pwsh
         run: |
-          mkdir -p "$RUNNER_TEMP/mac-diagnostics"
-          find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 1 \( -iname '*rustdesk*' -o -iname '*apollo11*' \) -type f -exec cp {} "$RUNNER_TEMP/mac-diagnostics/" \; 2>/dev/null || true
-          log show --last 5m --style compact --predicate 'process == "RustDesk" OR (eventMessage CONTAINS[c] "RustDesk" AND process == "amfid")' > "$RUNNER_TEMP/mac-diagnostics/unified-log.txt" 2>/dev/null || true
-          pkill -x RustDesk || true
-      - name: Upload startup diagnostics
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: Apollo11-Mac-startup-diagnostics
-          path: ${{ runner.temp }}/mac-diagnostics
-          retention-days: 7
-          if-no-files-found: warn
+          $exe = "package/Apollo11_Remoto-1.5.3-windows-x64.exe"
+          if ((Get-FileHash $exe -Algorithm SHA256).Hash -ne '0bcb070291a70c0a01d60ff3db13a5c785e2405db026dfc8ea338c70dec98377') { throw "SHA-256 incorreto" }
+          $null = Start-Process -FilePath $exe -PassThru
+          for ($i = 0; $i -lt 60; $i++) {
+            Start-Sleep -Seconds 2
+            $ui = Get-Process -Name rustdesk -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and $_.Responding } | Select-Object -First 1
+            if ($ui) {
+              Start-Sleep -Seconds 6
+              $ui.Refresh()
+              if (!$ui.HasExited -and $ui.Responding -and $ui.MainWindowHandle -ne 0) {
+                Write-Output "WINDOWS_LAUNCH_RESPONDING: True"
+                exit 0
+              }
+            }
+          }
+          throw "Não foi possível confirmar uma janela ativa"
