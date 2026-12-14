@@ -99,6 +99,9 @@ pub fn update_controlling_session_count(count: usize) {
 
 #[allow(dead_code)]
 pub fn start_auto_update() {
+    if crate::common::APOLLO11_MANUAL_UPDATES_ONLY {
+        return;
+    }
     let _sender = TX_MSG.lock().unwrap();
 }
 
@@ -472,6 +475,9 @@ fn wait_for_failed_update_retry() {
 /// Called from `start_os_service()` which runs as root via LaunchDaemon.
 #[cfg(target_os = "macos")]
 pub fn start_auto_update_macos() {
+    if crate::common::APOLLO11_MANUAL_UPDATES_ONLY {
+        return;
+    }
     let spawn_result = std::thread::Builder::new()
         .name("rustdesk-auto-update".to_owned())
         .spawn(|| {

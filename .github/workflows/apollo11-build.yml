@@ -6,6 +6,7 @@ name: Apollo11 Remoto | Windows e Mac
     branches:
     - apollo11-central
     - apollo11-identidade-verde
+    - apollo11-desktop-sem-aviso
   workflow_dispatch:
     inputs:
       source_url:
@@ -164,7 +165,7 @@ jobs:
         version: ${{ env.LLVM_VERSION }}
     - name: Install flutter
       id: flutter
-      uses: subosito/flutter-action@2783a3f08e1baf891508463f8c6653c258246225
+      uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc
       with:
         channel: stable
         flutter-version: ${{ matrix.job.arch == 'aarch64' && env.FLUTTER_WINDOWS_ARM_VERSION || env.FLUTTER_VERSION }}
@@ -176,7 +177,7 @@ jobs:
         flutter precache --windows
         Invoke-WebRequest -Uri https://github.com/rustdesk/engine/releases/download/main/windows-x64-release.zip -OutFile windows-x64-release.zip
         Expand-Archive -Path windows-x64-release.zip -DestinationPath windows-x64-release
-        mv -Force windows-x64-release/*  C:/hostedtoolcache/windows/flutter/stable-${{ env.FLUTTER_VERSION }}-x64/bin/cache/artifacts/engine/windows-x64-release/
+        Move-Item -Force windows-x64-release/* "$env:FLUTTER_ROOT/bin/cache/artifacts/engine/windows-x64-release/"
     - name: Patch flutter
       if: ${{ matrix.job.arch == 'x86_64' }}
       shell: bash
@@ -361,7 +362,14 @@ jobs:
         persist-credentials: false
     - name: Install build runtime
       run: |
-        brew install llvm create-dmg
+        if [[ "$RUNNER_ARCH" == "X64" ]]; then
+          libclang="$(dirname "$(dirname "$(xcrun --find clang)")")/lib"
+          test -f "$libclang/libclang.dylib"
+          echo "LIBCLANG_PATH=$libclang" >> "$GITHUB_ENV"
+          brew install create-dmg
+        else
+          brew install llvm create-dmg
+        fi
         # pkg-config is handled in a separate step, because it may be already installed by `macos-latest`(14.7.1) runner
         if command -v pkg-config &>/dev/null; then
             echo "pkg-config is already installed"

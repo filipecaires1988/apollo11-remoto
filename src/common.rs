@@ -1057,8 +1057,12 @@ pub fn is_modifier(evt: &KeyEvent) -> bool {
     }
 }
 
+// Apollo11 keeps the internal RustDesk name for existing installations. The
+// upstream feed only offers stock packages, which replace the branded app.
+pub(crate) const APOLLO11_MANUAL_UPDATES_ONLY: bool = cfg!(any(windows, target_os = "macos"));
+
 pub fn check_software_update() {
-    if is_custom_client() {
+    if APOLLO11_MANUAL_UPDATES_ONLY || is_custom_client() {
         return;
     }
     let opt = LocalConfig::get_option(keys::OPTION_ENABLE_CHECK_UPDATE);
@@ -1177,6 +1181,10 @@ fn process_software_update_check_response(bytes: Bytes) -> ResultType<()> {
 // Because the url is always `https://api.rustdesk.com/version/latest`.
 #[tokio::main(flavor = "current_thread")]
 pub async fn do_check_software_update() -> hbb_common::ResultType<()> {
+    if APOLLO11_MANUAL_UPDATES_ONLY {
+        clear_software_update_url();
+        return Ok(());
+    }
     let (request, url) =
         hbb_common::version_check_request(hbb_common::VER_TYPE_RUSTDESK_CLIENT.to_string());
     let proxy_conf = Config::get_socks();
@@ -3116,6 +3124,15 @@ mod tests {
         for uuid in ["", "\r\nPING\r\n", "a b", "a\0", too_long.as_str()] {
             assert!(check_relay_uuid(uuid).is_err(), "accepted {uuid:?}");
         }
+    }
+
+    #[cfg(any(windows, target_os = "macos"))]
+    #[test]
+    fn apollo11_desktop_does_not_offer_stock_updates() {
+        *SOFTWARE_UPDATE_URL.lock().unwrap() =
+            "https://github.com/rustdesk/rustdesk/releases/tag/1.5.5".to_owned();
+        do_check_software_update().unwrap();
+        assert!(crate::ui_interface::get_new_version().is_empty());
     }
 
     #[test]
