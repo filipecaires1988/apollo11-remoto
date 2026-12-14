@@ -248,6 +248,7 @@ class ColorThemeExtension extends ThemeExtension<ColorThemeExtension> {
 
 // Visual branding only; appName below remains the native RustDesk identity.
 const String apollo11VisualName = apollo11DisplayName;
+final apollo11ManualUpdatesOnly = isWindows || isMacOS;
 const apollo11SourceUrl = String.fromEnvironment('APOLLO11_SOURCE_URL');
 const Color apollo11Background = Color(0xFF0D1928);
 const Color apollo11Panel = Color(0xFF101E2E);
@@ -4137,7 +4138,7 @@ void earlyAssert() {
 }
 
 void checkUpdate() {
-  if (!isWeb) {
+  if (!isWeb && !apollo11ManualUpdatesOnly) {
     if (!bind.isCustomClient()) {
       platformFFI.registerEventHandler(
           kCheckSoftwareUpdateFinish, kCheckSoftwareUpdateFinish,

@@ -6,6 +6,7 @@ name: Apollo11 Remoto | Windows e Mac
     branches:
     - apollo11-central
     - apollo11-identidade-verde
+    - apollo11-desktop-sem-aviso
   workflow_dispatch:
     inputs:
       source_url:
